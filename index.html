@@ -262,7 +262,7 @@ let lastS = 0, writing = false, connecting = false;
 const enc = new TextEncoder();
 
 function pickKind() {
-  if (mode === "usb") return navigator.usb ? "usb" : null;
+  if (mode === "usb" || mode === "usball") return navigator.usb ? "usb" : null;
   if (mode === "serial") return navigator.serial ? "serial" : null;
   if (isAndroid && navigator.usb) return "usb";
   if (navigator.serial) return "serial";
@@ -293,7 +293,10 @@ async function openUsb(dev) {
       for (const ep of alt.endpoints) if (ep.type === "bulk") { if (ep.direction === "in") epIn = ep.endpointNumber; else epOut = ep.endpointNumber; }
     }
   }
-  if (data === null || epIn === null || epOut === null) throw new Error("USB 시리얼 통로를 찾지 못함");
+  if (data === null || epIn === null || epOut === null) {
+    log("인터페이스 : " + dev.configuration.interfaces.map(i => `#${i.interfaceNumber} class ${i.alternates[0].interfaceClass}`).join(", "));
+    throw new Error("USB 시리얼 통로를 찾지 못함 (OpenRB-150 이 맞는지 확인)");
+  }
   if (comm !== null) { try { await dev.claimInterface(comm); } catch (e) { log("(제어 통로 잡기 실패, 계속 진행) " + e.message); } }
   await dev.claimInterface(data);
   const idx = comm !== null ? comm : data;
@@ -371,14 +374,18 @@ async function connect() {
   connecting = true;
   try {
     if (kind === "usb") {
-      const dev = await navigator.usb.requestDevice({ filters: [{ vendorId: VID }]});
+      const dev = await navigator.usb.requestDevice({ filters: mode === "usball" ? [] : [{ vendorId: VID }] });
+      log(`기기 : ${dev.productName || "?"} (${dev.manufacturerName || "?"}) VID ${dev.vendorId.toString(16)} PID ${dev.productId.toString(16)}`);
       await attach(await openUsb(dev));
     } else {
       const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: VID }] });
       await attach(await openSerial(port));
     }
   } catch (e) {
-    if (e.name === "NotFoundError") log("기기 선택 취소");
+    if (e.name === "NotFoundError") {
+      log("기기 선택 취소 또는 기기 없음");
+      if (kind === "usb") notice("보드가 목록에 없으면 : ① OTG 젠더(휴대폰 C → USB-A 암) + 보드 케이블로 연결 (C-C 케이블은 보드를 못 알아볼 수 있음) ② 충전 전용 케이블인지 확인 ③ 접기 메뉴 '연결 방식' 을 '모든 USB 기기' 로 바꿔 목록 확인");
+    }
     else { log("! 연결 실패 : " + e.message); setConn("연결 실패", "err");
       if (kind === "usb" && /claim|Unable|Access/i.test(e.message)) notice("USB 를 열지 못했습니다. 다른 앱이 보드를 쓰고 있으면 닫고, 케이블을 다시 꽂은 뒤 시도하세요. (PC 에서는 '연결 방식 : 시리얼' 을 쓰세요)"); }
   } finally { connecting = false; }
@@ -455,8 +462,8 @@ $("pose").addEventListener("click", () => once("p"));
 $("fine").addEventListener("click", () => { fine = !fine; $("fine").classList.toggle("on", fine); });
 $("speed").addEventListener("input", e => $("speedVal").textContent = e.target.value + "%");
 $("mode").addEventListener("click", () => {
-  mode = { auto: "usb", usb: "serial", serial: "auto" }[mode];
-  $("mode").textContent = "연결 방식 : " + { auto: "자동", usb: "USB 직결", serial: "시리얼" }[mode];
+  mode = { auto: "usb", usb: "usball", usball: "serial", serial: "auto" }[mode];
+  $("mode").textContent = "연결 방식 : " + { auto: "자동", usb: "USB 직결", usball: "모든 USB 기기", serial: "시리얼" }[mode];
 });
 $("theme").addEventListener("click", () => {
   const light = document.documentElement.dataset.theme !== "light";
