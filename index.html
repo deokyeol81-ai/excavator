@@ -5,10 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#14171b">
-<title>포크레인 조종 (OTG)</title>
+<title>로봇팔 조종 (OTG)</title>
 <!--
-  Excavator_Phone_OTG_v3_261125.html
-  안드로이드 휴대폰 ─(USB OTG 케이블)─▶ OpenRB-150 (XM_6Axis_Excavator_v3_261125) 직결 조종판. PC·Wi-Fi 불필요.
+  Phone_OTG_v3_261201.html
+  안드로이드 휴대폰 ─(USB OTG 케이블)─▶ OpenRB-150 (XM_6Axis_PickPlace_Excavator_v3_261201) 직결 조종판. PC·Wi-Fi 불필요.
+  - 261201 : "집고 옮기기" 탭 추가 (정방향 / 역방향 / 왕복 반복, 자세 1~13 이동, 이전·다음, 속도)
+  - GitHub Pages 에 올릴 때는 이 파일 내용을 index.html 에 붙여넣기
   - 안드로이드 크롬 : WebUSB 로 보드의 USB 시리얼(CDC)을 직접 열어 통신 (115200, DTR/RTS 켬)
   - PC 크롬/엣지   : Web Serial 로 통신 (같은 화면을 PC 에서 시험할 때)
   - https 주소(또는 localhost)로 열어야 USB 기능이 켜짐. 아이폰은 불가 (브라우저가 USB 통신을 막음)
@@ -77,6 +79,24 @@ td { padding: 4px 3px; border-bottom: 1px solid var(--line); white-space: nowrap
 .bar.out i { background: var(--warn); }
 #log { height: 120px; overflow-y: auto; font: 11px/1.4 Consolas, monospace; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px; margin-top: 8px; -webkit-user-select: text; user-select: text; }
 .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+.tabs { display: flex; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tabs button { border: 0; border-radius: 0; padding: 8px 12px; }
+.tabs button.on { background: var(--cyan); color: #fff; font-weight: 700; }
+body[data-tab="auto"] .stage { display: none; }
+body:not([data-tab="auto"]) .auto { display: none; }
+.auto { display: flex; flex-direction: column; gap: 8px; }
+.auto .runs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.auto .runs button { min-height: 58px; font-size: 15px; font-weight: 700; line-height: 1.25; }
+.auto .runs button span { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.auto .runs .go { border-color: var(--cyan); color: var(--cyan); }
+.auto .bar2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.auto .poses { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.auto .poses button { padding: 6px 2px; font-size: 11px; line-height: 1.2; min-height: 48px; }
+.auto .poses button b { display: block; font-size: 16px; }
+.auto .poses button.carry b { color: var(--magenta); }
+.auto .poses button.cur { background: var(--cyan); border-color: var(--cyan); color: #fff; }
+.auto .poses button.cur b { color: #fff; }
+.pill.run { color: var(--cyan); border-color: var(--cyan); }
 @media (orientation: portrait) {
   .stage { grid-template-columns: 1fr 1fr; }
   .mid { grid-column: 1 / -1; grid-row: 2; flex-direction: row; flex-wrap: wrap; justify-content: center; }
@@ -91,8 +111,9 @@ td { padding: 4px 3px; border-bottom: 1px solid var(--line); white-space: nowrap
     <button id="connect" class="connect">보드 연결</button>
     <span id="conn" class="pill">연결 안 됨</span>
     <span id="carry" class="pill">빈손</span>
-    <div class="speed">속도 <input id="speed" type="range" min="10" max="100" step="5" value="50"><b id="speedVal">50%</b></div>
-    <button id="fine" class="fine">정밀</button>
+    <div class="tabs"><button id="tabLever" class="on">레버</button><button id="tabAuto">집고 옮기기</button></div>
+    <div class="speed lever-only">속도 <input id="speed" type="range" min="10" max="100" step="5" value="50"><b id="speedVal">50%</b></div>
+    <button id="fine" class="fine lever-only">정밀</button>
     <span class="grow"></span>
     <button id="stop" class="stop">정지</button>
   </div>
@@ -133,6 +154,27 @@ td { padding: 4px 3px; border-bottom: 1px solid var(--line); white-space: nowrap
         <div class="pad" id="padR"><div class="knob" id="knobR"></div></div>
       </div>
     </div>
+  </div>
+
+  <div class="auto">
+    <div class="bar2">
+      <span id="autoState" class="pill">대기</span>
+      <span class="grow"></span>
+      <span style="color:var(--muted);font-size:12px">속도</span>
+      <button data-cmd="-">−</button><b id="autoSpeed" style="min-width:42px;text-align:center">1.0배</b><button data-cmd="+">+</button>
+    </div>
+    <div class="runs">
+      <button class="go" data-cmd="s">정방향<span>초록 → 주황</span></button>
+      <button class="go" data-cmd="b">역방향<span>주황 → 초록</span></button>
+      <button data-cmd="a">왕복 반복<span>멈춤까지 계속</span></button>
+    </div>
+    <div class="bar2">
+      <button data-cmd="[" style="flex:1">◀ 이전 자세</button>
+      <button data-cmd="]" style="flex:1">다음 자세 ▶</button>
+    </div>
+    <div class="poses" id="poses"></div>
+    <p class="hint" style="margin:0">번호를 누르면 저장 자세를 순서대로 거쳐 그 자세로 갑니다. 마젠타 번호 = 링을 든 자세.
+      실행 중 "레버" 탭에서 레버를 움직이면 바로 멈춥니다. 위 "정지" 는 언제든 멈춤.</p>
   </div>
 
   <details>
@@ -245,9 +287,48 @@ function parseS(line) {
   for (let m = 0; m < 6; m++) pos[m] = +p[1 + m];
   const f = +p[7];
   lastS = performance.now();
-  setConn(f & 1 ? "모터 문제 (점검)" : (f & 4 ? "준비 자세로 이동 중" : "조종 가능"), f & 1 ? "err" : "on");
+  setConn(f & 1 ? "문제 있음 (점검)" : (f & 4 ? "준비 자세로 이동 중" : "조종 가능"), f & 1 ? "err" : "on");
   const c = $("carry"); c.textContent = f & 2 ? "링 잡음" : "빈손"; c.className = "pill" + (f & 2 ? " carry" : "");
+  if (p.length >= 11) showAuto(f, +p[8], +p[9], +p[10]);
 }
+
+// ---------- 집고 옮기기 ----------
+const POSES = ["준비", "들어올림", "링 위", "이동 전", "집기", "빼기", "높이 들기",
+               "주황 위", "내려놓기", "놓기", "물러남", "되돌아", "복귀"];
+const CARRY_POSES = [5, 6, 7, 8, 9];
+POSES.forEach((name, i) => {
+  const b = document.createElement("button");
+  b.dataset.cmd = String(i + 1);
+  if (CARRY_POSES.includes(i + 1)) b.classList.add("carry");
+  b.innerHTML = `<b>${i + 1}</b>${name}`;
+  $("poses").appendChild(b);
+});
+const RUN_NAME = ["", "자세 이동", "정방향", "역방향"];
+function showAuto(f, pose, spd, kind) {
+  const el = $("autoState");
+  let t = f & 8 ? (f & 16 ? "왕복 · " : "") + (RUN_NAME[kind] || "실행") + " 중" : "대기";
+  t += pose ? ` · 자세 ${pose}` : " · 자세 사이";
+  el.textContent = t;
+  el.className = "pill" + (f & 8 ? " run" : "");
+  $("autoSpeed").textContent = (spd / 100).toFixed(1) + "배";
+  document.querySelectorAll("#poses button").forEach(b => b.classList.toggle("cur", +b.dataset.cmd === pose));
+}
+document.querySelectorAll("[data-cmd]").forEach(b => b.addEventListener("click", () => {
+  releaseAll();
+  once(b.dataset.cmd);
+  if (navigator.vibrate) navigator.vibrate(20);
+}));
+function setTab(t) {
+  document.body.dataset.tab = t;
+  $("tabLever").classList.toggle("on", t !== "auto");
+  $("tabAuto").classList.toggle("on", t === "auto");
+  document.querySelectorAll(".lever-only").forEach(e => e.style.display = t === "auto" ? "none" : "");
+  releaseAll();
+  try { localStorage.setItem("robot_otg_v3_261201_tab", t); } catch (e) {}
+}
+$("tabLever").addEventListener("click", () => setTab("lever"));
+$("tabAuto").addEventListener("click", () => setTab("auto"));
+try { if (localStorage.getItem("robot_otg_v3_261201_tab") === "auto") setTab("auto"); } catch (e) {}
 function parseL(line) {
   const p = line.trim().split(/\s+/);
   if (p.length < 13) return;
